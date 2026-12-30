@@ -56,6 +56,10 @@ horário marcado, só esvazia a cada resposta e volta a subir numa compactação
 Abaixo de 15% de sobra a legenda vira alerta: `só 20k tokens de sobra. vai
 esquecer tudo.` em vez do `122k tokens de sobra, por enquanto.` de sempre.
 
+Retomar uma conversa não infla o **Geral**: o custo que ela já trazia fica
+marcado como contado, e só o que for gasto dali em diante entra na soma. O mesmo
+vale para trocar de conversa com `/resume` ou `/clear`.
+
 As barras de HP, MP e ST ocupam 75% da largura do painel — o resto da linha é
 a sigla e o percentual. O placar aparece duas vezes: **Esta sessão**, o que a
 sessão em curso gastou, e **Geral**, a soma de todas as sessões desta máquina,

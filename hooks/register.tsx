@@ -297,6 +297,11 @@ export const register: Register = on => {
     const guardado = await lerGeral($)
     await update($, career, () => guardado)
 
+    // Antes de olhar `synced`: numa sessão retomada o engine devolve o custo
+    // acumulado, e ele precisa entrar na marca do que já foi contado — lido
+    // depois, passaria por gasto novo e somaria a conversa inteira outra vez.
+    await medirCota($)
+
     // A primeira vez que o mod carrega: `synced` nunca foi escrito (versão 0).
     // Numa sessão que já estava em curso, parte do que ela gastou pode já ter
     // ido para o geral e parte não está em lugar nenhum — então o geral vira o
@@ -318,7 +323,6 @@ export const register: Register = on => {
       await $.store.delete(CHAVE_ANTIGA)
     }
 
-    await medirCota($)
     $.clock.every(COTA_MS, () => {
       void medirCota($)
     })
@@ -356,6 +360,21 @@ export const register: Register = on => {
     desenhando = false
 
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // `/resume` e `/clear` trocam a conversa sem outro `session.start`, e o custo
+  // que o engine informa passa a ser o da que entrou. O que a anterior gastou
+  // vai para o geral antes da troca; o que a nova já trazia não é gasto de agora.
+  on('session.load', async ($, e, next) => {
+    await sincronizar($)
+    const troca = await next(e)
+    if (troca.id !== undefined) {
+      await medirCota($)
+      const { usd } = await read($, tally)
+      await update($, synced, marca => ({ ...marca, usd }))
+    }
+
+    return troca
   }).catch(($, e, next) => next(e))
 
   // As cotas: a janela de 5h vira HP, a semanal vira MP.

@@ -371,3 +371,64 @@ test('cota intacta na abertura não conta recarga antes da primeira chamada', as
   expect(await contando.find({ type: 'Text', text: /recarrega em 4h5[89]|recarrega em 5h00/ })).toBeDefined()
   await contando.unmount()
 })
+
+test('retomar uma sessão não conta de novo o custo que ela já trazia', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-12-30T12:00:00Z') })
+  let gravado: Record<string, unknown> = {}
+  on('store.set', { key: 'totals' }, ($, e, next) => {
+    gravado = e.value as Record<string, unknown>
+
+    return next(e)
+  })
+  mock.store(on, {
+    totals: { input: 900_000, output: 90_000, cache: 410_000, usd: 12.34, missions: 347 },
+  })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('command.register', ($, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.panes', () => ({ value: [] }))
+  on('session.measure', ($, e) => ({ changed: e.changed }))
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  on('session.load', () => ({ skip: 'fica nesta' }))
+
+  // O engine devolve o custo acumulado da conversa, inclusive o de antes.
+  let custo = 5
+  on('session.usage', () => ({
+    value: {
+      startedAt: Date.parse('2026-12-30T11:00:00Z'),
+      context: { tokens: 0, window: 200_000 },
+      rateLimits: [],
+      cost: { usd: custo },
+    },
+  }))
+  const medir = (usd: number) => {
+    custo = usd
+
+    return $.session.measure({
+      context: { tokens: 0, window: 200_000 },
+      rateLimits: [],
+      cost: { usd },
+      changed: ['cost'],
+    })
+  }
+  const sair = () =>
+    $.session.end({ reason: 'prompt_input_exit', sessionId: 's1', resume: { id: 's1' } })
+
+  await $.session.start({ cwd: '/tmp/mascote', surface: 'terminal', isInteractive: true })
+
+  // Dos 5,25 desta conversa, só os 25 centavos de agora são novidade.
+  await medir(5.25)
+  await sair()
+  expect(Number(gravado.usd).toFixed(2)).toBe('12.59')
+  expect(gravado.missions).toBe(347)
+
+  // Antes de trocar de conversa, o gasto pendente vai para o geral — e uma
+  // troca recusada não mexe em mais nada. (A troca aceita só o Claude Code
+  // responde: o kit de testes não deixa simular o `id` da conversa nova.)
+  await medir(5.35)
+  await $.session.load({ id: 's2' })
+  expect(Number(gravado.usd).toFixed(2)).toBe('12.69')
+  await medir(5.45)
+  await sair()
+  expect(Number(gravado.usd).toFixed(2)).toBe('12.79')
+})
